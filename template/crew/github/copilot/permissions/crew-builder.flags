@@ -1,0 +1,7 @@
+# crew-builder: source, tests, docs and plan evidence. Narrow per run with --scope.
+# A project with several lanes (data / app / ...) copies this file and the agent to crew-builder-<lane>
+# and lists that lane's paths here; the runner treats every crew-builder* agent as a builder.
+--allow-tool=write({{SOURCE_GLOB}})
+--allow-tool=write({{TEST_GLOB}})
+--allow-tool=write({{DOCS_GLOB}})
+--allow-tool=write(.work/crew/**)

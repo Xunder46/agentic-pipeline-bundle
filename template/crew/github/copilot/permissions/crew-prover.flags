@@ -1,0 +1,3 @@
+# crew-prover: tests only, never production code.
+--allow-tool=write({{TEST_GLOB}})
+--allow-tool=write(.work/crew/**)

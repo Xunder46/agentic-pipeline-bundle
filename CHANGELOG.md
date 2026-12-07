@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.8.0 — 2026-12-07
+
+Catches the bundle up with two months of use in a real project (about 360 plans since 1.7.1).
+
+- **The crew, an optional second team** (`install.sh --with-crew`, macOS/Linux): scout, architect,
+  builder, prover, reviewer and docs keeper, each a Copilot agent with its own write ceiling
+  (`crew-*.flags`), run by `crew-run.sh`. A run's write permission is a list of paths (`--scope`); the
+  runner refuses a scope outside the agent's ceiling, refuses two live runs with overlapping scopes and
+  caps live writers (`MAX_PARALLEL_WRITERS`, default 2), so builders can work in parallel without
+  overwriting each other. Models are set per agent in `.claude/crew.env`: build with one model family,
+  check with another. `/crew <request>` is the governor's playbook; `.claude/crew.md` is the charter and
+  change log. The shared pipeline is untouched: delete the crew's files and it is gone.
+- **`plan-lint.py` and the Docs delta table.** Plans carry a table of the doc sentences the change adds,
+  changes or removes, with exact markers. The governor runs `plan-lint.py before <plan>` after planning
+  (structure, every scenario says why it fails without the change, every Old marker really is in its
+  doc, every "Backed by" id exists) and `plan-lint.py after <plan>` after the docs phase (every New
+  marker is in its doc, every Old marker is gone). A docs keeper's "done" is a claim; this is the check.
+- **The Input-reality checklist** in the crew rules: for any feature that reads stored values or
+  settings, the seed answers who writes them, in which unit, what unfinished or deleted records look
+  like, what changes while a screen is open, time edges, load cost, wording and slot competition.
+- **Earlier runner stops** (`run-agent.sh` and `crew-run.sh`): `DENIED_STOP` (any agent, 12 denied calls),
+  `CHECKER_REPEAT_STOP` (planners and the reviewer, one non-edit command 25 times) and `CHECKER_READ_STOP`
+  (the reviewer, one file read 25 times). Measured on 363 runs: healthy runs stay under 10 denials and
+  20 repeats; the loops they cut were 43 denied `python3` calls and 40-50 identical `git-diff`s.
+  Implementers keep `REPEAT_STOP` because they re-run one test 15-23 times legitimately.
+- **A per-role model reaches the provider.** The runner now also sets `COPILOT_MODEL`,
+  `COPILOT_PROVIDER_MODEL_ID` and `COPILOT_PROVIDER_WIRE_MODEL` from the role's model; a shell profile
+  that pins them to one model no longer overrides `PLANNER_MODEL` / `REVIEWER_MODEL`.
+- **Agent rules**: every `edit` call carries both `old_str` and `new_str` (three runs once looped 100-200
+  times on a malformed call); reviewers read in ranges of at least 100 lines and treat missing docs as
+  no finding while a docs phase is in flight.
+- **`/feature` lessons**: a change to a shared fixture lists every reader; never ask an agent for a
+  computation the gateway cannot run; after a stopped run, look for `MUTANT` residue; before the
+  reviewer runs in an uncommitted tree, `git add -N` the new files so `git-diff` shows them.
+- Regression suite: 27 new checks (67 in all, all passing) for the stops and the crew's install, scopes,
+  writer cap, rules injection and plan checker.
+- **Not ported:** the Windows editions. The project's Windows gateway rewrite (`gateway.cmd` launcher,
+  `doctor`) and crew runner were written without a PowerShell to run them on, so they stay out of the
+  bundle until someone executes them. `--with-crew` refuses `PLATFORM=windows`, and the Windows runner
+  does not know the new stops.
+
 ## 1.7.1 — 2026-10-09
 
 - **`WAIT_MINUTES` defaults to 25** (was 15). Every `wait` return wakes the governing Claude session for

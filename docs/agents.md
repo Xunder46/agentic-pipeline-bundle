@@ -127,7 +127,10 @@ agents skip rules about it.
 | `STALL_MINUTES` | Stop when the log and the diff are both idle this long (0 = off) | `30` |
 | `NO_WRITE_STOP` | In `.claude/pipeline.env`: stop an implementer that has changed no file after this many minutes (0 = off) | `20` |
 | `LONG_RUN_MINUTES` | In `.claude/pipeline.env`: warn (never stop) when an implementer run passes this many minutes (0 = off) | `30` |
-| `REPEAT_STOP` | Stop when one tool call repeats, or this many calls are denied; filler text stops at `max(200, 5×)` this (0 = off) | `40` |
+| `REPEAT_STOP` | Stop when one tool call repeats; filler text stops at `max(200, 5×)` this (0 = off) | `40` |
+| `DENIED_STOP` | In `.claude/pipeline.env` (macOS/Linux runner): stop any agent after this many denied calls (0 = off) | `12` |
+| `CHECKER_REPEAT_STOP` | In `.claude/pipeline.env` (macOS/Linux runner): stop a planner or reviewer when one non-edit command repeats this often (0 = off) | `25` |
+| `CHECKER_READ_STOP` | In `.claude/pipeline.env` (macOS/Linux runner): stop the reviewer after this many reads of one file (0 = off) | `25` |
 
 ## Conventions the agents share
 
@@ -156,3 +159,22 @@ agents skip rules about it.
 - **(owner) checks.** Anything only a human can verify (a physical device, a store dashboard, real
   fixtures) is marked **(owner)** in the plan and recorded there when done. It never blocks an agent
   phase.
+
+## The crew (optional, `--with-crew`)
+
+Six more agents, `crew-scout`, `crew-architect`, `crew-builder`, `crew-prover`, `crew-reviewer` and
+`crew-docs-keeper`, run by `.claude/scripts/macos/crew-run.sh` under `/crew`. They share the gateway and
+the common permission rules with the shared pipeline and add:
+
+- `.github/copilot/permissions/crew-<name>.flags`: the paths the agent may ever write (its ceiling), made of
+  `write(<glob>)` lines built from `SOURCE_ROOT`, `TEST_ROOT`, `DOCS_ROOT` and `PLANS_ROOT`.
+- `.github/copilot/crew-rules.md`: standing rules injected by role (headings that name an agent in
+  parentheses; add each extra builder lane's name to the Builders heading).
+- `.claude/crew.env`: models per agent (`CREW_MODEL_crew_<name>`), the same time and loop limits as
+  `pipeline.env`, and `MAX_PARALLEL_WRITERS` (default 2).
+
+To add a lane, copy `crew-builder.agent.md` and `crew-builder.flags` to `crew-builder-<lane>.*`, narrow its
+paths, add its rules, add its name to the Builders heading in `crew-rules.md` and a
+`CREW_MODEL_crew_builder_<lane>` line to `crew.env`. The runner treats every `crew-builder*` agent as a
+builder. `plan-lint.py` is run by the governor, never by an agent.
+

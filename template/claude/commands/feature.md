@@ -165,6 +165,8 @@ real plan defects:
   ran 61 minutes; an 11-step phase was sent back).
 - **A new entry in a shared registry lists the existing tests it could also satisfy** (they go red
   when two results appear where one was expected).
+- **A change to a shared fixture, constant or contract file lists every reader** (grep for it, by the
+  symbol and by a literal value): an unlisted reader cost a fix round more than once.
 
 - Sound → run `pr-scope-guard` (you measure the plan), then continue.
 - Fixable → write `brief-plan-rev<N>.md` with specific corrections and the plan path, re-run the planner.
@@ -184,8 +186,10 @@ with an approximate line, collected while you validated the plan. For an item th
 logic, paste the current lines it changes (up to about 20) into the brief: every run stopped for not
 writing (three so far) had pointers by file and line only, and each re-brief with the code written out
 wrote files within minutes. Never paste standing rules into a
-brief: the runner appends `.github/copilot/agent-rules.md` (see Standing agent rules). After the run,
-carry out the "Governor actions" the agent listed (deletions, directories) when they are in the
+brief: the runner appends `.github/copilot/agent-rules.md` (see Standing agent rules). Never ask an
+agent for a computation the gateway cannot run (contrast ratios, one-off scripts): measure it yourself and
+put the number in the brief (a reviewer was stopped after 43 denied `python3` calls). Never brief a run to
+change files outside its permissions. After the run, carry out the "Governor actions" the agent listed (deletions, directories) when they are in the
 plan's scope; log the rest as friction.
 
 **One phase per run** (split a large phase into part A and part B): each phase then gets its own
@@ -197,7 +201,8 @@ also names the base commit (the commit before this unit), which agents pass to `
 Run the verify commands yourself, each through the timeout wrapper; do not trust the agent's claim. Also
 run the invariant checks. Read the code of the one or two files where the plan's core invariant lives.
 Check `git diff --stat`: an existing file with a far bigger diff than its edit is formatter damage. Look
-for mutation residue (read the lines the evidence says were mutated) and for stray scratch files.
+for mutation residue (read the lines the evidence says were mutated; after any run the runner stopped,
+search the source and test roots for a leftover `MUTANT` marker) and for stray scratch files.
 Read the `prove-red` verdicts in the evidence: every new or changed guard must be RED AT the base (or,
 where it cannot compile there, proven by a mutation). A GREEN AT verdict, or none, is a failed verify:
 that is how a test that passed on the old code reached review three times on one PR.
@@ -209,6 +214,12 @@ suggestion the developer may reject with a reason. Keep it closed (see Cost). Re
 repeat step 4. Each fix counts toward the round limit.
 
 ### 5. Review
+Before the reviewer runs in an uncommitted tree, make new files visible to `git-diff` with
+`git ls-files --others --exclude-standard | xargs -r git add -N --` (intent-to-add only, no commit): a
+reviewer that could not see new files looped 40 times on `git-diff --stat`. Run it after the docs phase, or
+say in the brief that docs are still in flight (a reviewer beside an unfinished docs phase reported the
+missing docs as a blocker).
+
 Write a short, ordered `brief-review-<N>.md` (a long open-ended review brief once degenerated into
 filler): plan path, base commit, "review `git diff <base>` against the plan", "create
 `<plan>.review.md` FIRST, then append each finding to it", "number each finding with file, severity

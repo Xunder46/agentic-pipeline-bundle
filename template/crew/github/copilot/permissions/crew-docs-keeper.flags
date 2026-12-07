@@ -1,0 +1,4 @@
+# crew-docs-keeper: docs and plan evidence only.
+--allow-tool=write({{DOCS_GLOB}})
+--allow-tool=write({{PLANS_GLOB}})
+--allow-tool=write(.work/crew/**)

@@ -39,6 +39,12 @@ The first section shows how this bundle guards against each. The second shows wh
 | 23 | **The gateway reverts deletions made through a check**; the governor makes planned deletions | An agent routing around "no deletions" by writing a test that deletes files |
 | 24 | **`prove-red`**: the gateway runs new tests on a temporary checkout of the code without the change | A test that passes on the old code (it proves nothing) reaching review; one PR went through three review rounds this way |
 | 25 | **`LONG_RUN` warning, 8-item phases, one phase per brief** | 60-minute runs that cost as much as five short ones |
+| 26 | **Earlier stops for checkers**: `DENIED_STOP` for any agent, `CHECKER_REPEAT_STOP` and `CHECKER_READ_STOP` for planners and the reviewer | A reviewer asking for `python3` 43 times, or running `git-diff --stat` 40-50 times because it could not see new files, long before the 40-call limit built for builders |
+| 27 | **The crew's write scopes**: a run's write permission is a list of paths, overlapping scopes are refused, live writers are capped | Parallel builders overwriting each other, or an agent editing a file it was never given |
+| 28 | **A prover that never writes production code**, and a governor-applied mutation where `prove-red` cannot decide | A builder grading its own tests; a "proof" made by editing the code under test |
+| 29 | **A Docs delta table checked by `plan-lint.py`** before building and after the docs phase | Docs that quote a sentence which does not exist, or keep a stale claim after the change; a docs keeper's "done" taken on faith |
+| 30 | **The Input-reality checklist** in the seed | A feature tested only against fixtures its own tests built: wrong unit, unfinished records, a setting changed while the screen is open |
+| 31 | **A per-role model that reaches the provider** (the runner sets all three provider model variables) | A shell profile that pins one model silently overriding the planner and reviewer models |
 
 ## 2. Where the tokens go
 

@@ -62,7 +62,8 @@ resolves from one config file. macOS/Linux and Windows are both supported.
 | `template/docs/` | Skeletons for the conventions doc and architecture index (created only if absent) |
 | `docs/agents.md` | Agent roster, configuration-key reference, shared conventions |
 | `template/claude/scripts/macos/pipeline-stats.sh` | What a window of agent runs cost and produced: tokens per changed line, where tokens went, time to first edit, re-reads, long runs, stops (used by `/feature` wrap-up and `/retro`) |
-| `tests/macos/regression.sh` | Installs the bundle into a throwaway repo and checks every gateway and runner guard (28 checks); run it after changing scripts or the installer |
+| `template/crew/` | The optional crew (`--with-crew`, macOS/Linux): six agents, write-scope profiles, `crew-run.sh`, `plan-lint.py`, `/crew`, rules and charter. See §10 |
+| `tests/macos/regression.sh` | Installs the bundle into a throwaway repo and checks every gateway, runner and crew guard; run it after changing scripts or the installer |
 | `RECOMMENDATIONS.md` | Why the pipeline works the way it does, and improvements worth considering |
 
 `template/claude/` and `template/github/` are installed as `.claude/` and `.github/`. They are stored
@@ -128,7 +129,7 @@ Then open a new terminal **and restart Claude Code**. `copilot help environment`
 | File | What it holds | Notes |
 |---|---|---|
 | `pipeline.config` (yours) | Project layout, commands, `PLATFORM`, planner, gateway checks, models, limits | Re-run the installer after changing it |
-| `.claude/pipeline.env` | Runner knobs: `WAIT_MINUTES`, `COPILOT_WRAPPER`, `MAX_RUN_MINUTES`, `REPEAT_STOP`, `STALL_MINUTES`, per-role models | An environment variable of the same name overrides it for one run |
+| `.claude/pipeline.env` | Runner knobs: `WAIT_MINUTES`, `COPILOT_WRAPPER`, `MAX_RUN_MINUTES`, `REPEAT_STOP`, `DENIED_STOP`, `CHECKER_REPEAT_STOP`, `CHECKER_READ_STOP`, `STALL_MINUTES`, per-role models | An environment variable of the same name overrides it for one run |
 | `.claude/settings.json` | Claude Code permissions and Bash timeouts | Allows the runner and timeout wrapper; denies force-push, pushing the base branch, merging, and calling `copilot` directly |
 | `.github/copilot/permissions/*.flags` | Copilot permissions per agent | See §4 |
 | `.github/copilot/gateway.conf` | The gateway's checks: `name \| timeout \| command [\| requires-args]` | Generated from `LINT_CMD`, `TYPECHECK_CMD`, `TEST_CMD`, `BUILD_CMD` and `GATEWAY_EXTRA` |
@@ -187,6 +188,9 @@ The installer:
    `CLAUDE.md`.
 4. Creates the conventions doc, docs index and plans folder **only if they don't exist**, adds
    `.work/` to `.gitignore`, and starts `.work/friction.md`.
+
+`--with-crew` adds the optional crew (§10; macOS/Linux only; needs `SOURCE_ROOT` and `TEST_ROOT` in the
+config).
 
 `--only github` (`-Only github`) installs just the Copilot part, `.github/agents` and `.github/copilot`,
 into a repo that already has its `.claude/` pipeline.
@@ -263,7 +267,8 @@ the most repeated line of prose, the most re-read file, how long an implementer 
 writing, an implementer run past `LONG_RUN_MINUTES`, model request and error counts (with the proxy), Copilot's token
 totals when a run ends, hung child processes, and a saturated machine. The runner stops a run by
 itself on `MAX_RUN_MINUTES` (`max_runtime`), on `REPEAT_STOP` repeats of one tool call (`loop`) or
-`REPEAT_STOP` denials (`denied`), on one line of prose repeated `max(200, 5 × REPEAT_STOP)` times
+`DENIED_STOP` denials (`denied`, any agent), on `CHECKER_REPEAT_STOP` repeats of one non-edit command by a
+planner or reviewer (`loop`), on `CHECKER_READ_STOP` reads of one file by the reviewer (`loop`), on one line of prose repeated `max(200, 5 × REPEAT_STOP)` times
 (`filler`), when an implementer has changed no file after `NO_WRITE_STOP` minutes (`no_write`), or
 when the log and the diff are both idle for `STALL_MINUTES` (`stalled`). `STOP_REASON`
 says which.
@@ -301,3 +306,42 @@ says which.
   Config, `pipeline.env`, `settings.json` and the `.flags` files hold no secrets.
 - `.work/` (briefs, logs, proxy logs) is gitignored; logs can quote code and command output.
 - The OpenCode proxy listens on `127.0.0.1` only, on a random port, for the duration of one run.
+
+---
+
+## 10. The crew (optional)
+
+A second team for the governor, installed with `--with-crew` on macOS/Linux. It exists to answer one
+question with numbers: can a leaner, more specialised team, with two model families and safe parallel
+runs, build with fewer fix rounds and fewer tokens per changed line than the shared pipeline?
+
+| Agent | Writes | Job |
+|---|---|---|
+| `crew-scout` | `.work/crew/**` | Answers "where is X and what does it look like now" with file, symbol and the current lines quoted |
+| `crew-architect` | plans | Expands the governor's seed into phases of at most 8 items |
+| `crew-builder` | source, tests, docs | One phase per run, test-first; copy it per lane (data layer, app layer, a second language) |
+| `crew-prover` | tests only | Runs `prove-red` and mutations: does the test fail without the change? |
+| `crew-reviewer` | review files | Reviews the diff against the plan, with another model family than the builders |
+| `crew-docs-keeper` | docs | Makes every doc sentence name a test that exists |
+
+How it differs from `/feature`:
+
+- **Write scopes.** `crew-run.sh start crew-builder brief.md --scope "src/orders/**"` gives one run only
+  those paths. The runner refuses a scope outside the agent's ceiling, refuses two live runs with
+  overlapping scopes and caps live writers at `MAX_PARALLEL_WRITERS`. That is what makes parallel builders
+  safe.
+- **Two model families.** `.claude/crew.env` sets a model per agent: builders from one family, scout,
+  architect, prover, reviewer and docs keeper from another. A checker that shares the builder's blind
+  spots checks nothing.
+- **The prover.** Nobody grades their own tests. The prover decides whether a guard guards; where a test
+  cannot run at the base, the governor applies the mutation by hand and watches it fail.
+- **The Docs delta.** The plan lists, before any code, which doc sentences will be added, changed or
+  removed. `plan-lint.py before|after <plan>` checks the table against the real docs.
+- **It learns.** Every problem goes in `.work/friction.md` as `[crew]`; after each unit the governor
+  changes the crew's own files (an agent, a rule, a profile, a model, a limit) and writes the change and the
+  measure that will show whether it helped into the change log in `.claude/crew.md`. The shared pipeline
+  only records friction and acts on it through `/retro`; the crew's governor is allowed to act at once,
+  but never to loosen a safety rule.
+
+Use it with `/crew <request>`. The crew's runner needs `bash`, `git`, `perl` and `pgrep`; the plan checker
+needs `python3`. Remove it by deleting the files listed in `.claude/crew.md`.

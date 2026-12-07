@@ -38,6 +38,11 @@ Files: create no scratch or probe files; remove one you made with `{{GATEWAY}} d
 formatters only on files you created, by explicit path. Edit existing files with minimal edits, then
 check them with `{{GATEWAY}} git-diff --stat`: a diff bigger than your edit means undo and report.
 
+Every `edit` call carries BOTH `old_str` (the exact existing text, copied from the file you just read) and
+`new_str`. A call refused with `old_str is required` is a malformed call, not a missing file: build it again
+from the lines you read, and after two refusals on one file stop and report (three runs once looped 100-200
+times on this refusal and ended with half their items done).
+
 Tests: no real-clock thresholds (bracket between timestamps, or poll to a deadline). Prove every new or
 changed guard with the gateway, not by your own account: `{{GATEWAY}} prove-red HEAD test <test files>`
 (or the base commit your brief names) runs your tests on the code without your change. It must say RED
@@ -64,7 +69,10 @@ Create the plan's .review.md first, then append each finding as you find it. Spo
 change adds with `{{GATEWAY}} prove-red <base commit> test <test files>`: a guard that is GREEN AT the
 base proves nothing and is a critical finding. Run the full
 `{{GATEWAY}} test` once and paste the counts; read the diff with `{{GATEWAY}} git-diff`, one file at a
-time, once each.
+time, once each. Read a file in ranges of at least 100 lines (or whole), at most twice: ten-line slices of
+one file are how review runs were stopped for a loop. When the brief states a fact, do not re-read its
+sources to check it; write your verdict and first findings into the review file after one pass. If the
+brief says a docs phase is still in flight, missing docs are not a finding.
 
 ## Planners (conductor, conductor-v2)
 

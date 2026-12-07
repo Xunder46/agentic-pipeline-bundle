@@ -2,11 +2,14 @@
 # Installs (or updates) the agentic pipeline into a target git repository — macOS / Linux.
 # (Windows: install/windows/install.ps1, same options.)
 #
-#   bash install/macos/install.sh --config <file> <target-repo> [--only github] [--force] [--dry-run]
+#   bash install/macos/install.sh --config <file> <target-repo> [--only github] [--with-crew] [--force] [--dry-run]
 #
 # --config       a filled-in copy of pipeline.config.example
 # --only github  install only the GitHub Copilot part (.github/agents, .github/copilot) — e.g. to add
 #                Copilot agents to a repo that already has its .claude/ pipeline
+# --with-crew    also install the crew: a second, optional team (scout, architect, builder, prover,
+#                reviewer, docs keeper) with its own runner, write scopes and plan checker (macOS/Linux only;
+#                needs SOURCE_ROOT and TEST_ROOT in the config). See .claude/crew.md after installing.
 # --force        overwrite pipeline files that differ from the bundle. Never touches your
 #                conventions doc, docs index, plans or .work/.
 # --dry-run      show what would be written, change nothing
@@ -20,7 +23,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUNDLE="$(cd "$HERE/../.." && pwd)"
 TEMPLATE="$BUNDLE/template"
 VERSION="$(cat "$BUNDLE/VERSION" 2>/dev/null || echo unknown)"
-CONFIG="" TARGET="" FORCE=0 DRY=0 ONLY=""
+CONFIG="" TARGET="" FORCE=0 DRY=0 ONLY="" WITH_CREW=0
 
 die() { echo "install: $*" >&2; exit 1; }
 say() { echo "  $*"; }
@@ -29,13 +32,14 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --config) CONFIG="${2:-}"; shift 2 ;;
     --only) ONLY="${2:-}"; shift 2 ;;
+    --with-crew) WITH_CREW=1; shift ;;
     --force) FORCE=1; shift ;;
     --dry-run) DRY=1; shift ;;
-    -h|--help) sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) [[ -z $TARGET ]] || die "unexpected argument: $1"; TARGET="$1"; shift ;;
   esac
 done
-[[ -n $CONFIG && -n $TARGET ]] || die "usage: install.sh --config <file> <target-repo> [--only github] [--force] [--dry-run]"
+[[ -n $CONFIG && -n $TARGET ]] || die "usage: install.sh --config <file> <target-repo> [--only github] [--with-crew] [--force] [--dry-run]"
 case "$ONLY" in ""|github) ;; *) die "--only accepts: github" ;; esac
 [[ -f $CONFIG ]] || die "config not found: $CONFIG"
 [[ -d $TARGET ]] || die "target not found: $TARGET"
@@ -79,6 +83,12 @@ else
 fi
 PLANS_GLOB="$PLANS_ROOT/**"
 DOCS_GLOB="${DOCS_ROOT%/}/**"
+if [[ $WITH_CREW -eq 1 ]]; then
+  [[ $PLATFORM == macos ]] || die "--with-crew is macOS/Linux only (the crew runner is a bash script)"
+  [[ -z $ONLY ]] || die "--with-crew installs the Claude Code part too: drop --only"
+  [[ -n ${SOURCE_ROOT-} && -n ${TEST_ROOT-} ]] || die "--with-crew needs SOURCE_ROOT and TEST_ROOT in $CONFIG (they bound what a builder may write)"
+fi
+SOURCE_GLOB="${SOURCE_ROOT%/}/**"; TEST_GLOB="${TEST_ROOT%/}/**"
 # Probe files an agent may remove with `gateway delete-scratch`: untracked <test root>/zz_<name>.
 if [[ -n ${TEST_ROOT-} ]]; then SCRATCH_PREFIX="${TEST_ROOT%/}/zz_"; else SCRATCH_PREFIX="zz_"; fi
 PLANNER_MODEL_RAW="${PLANNER_MODEL-}" DEVELOPER_MODEL_RAW="${DEVELOPER_MODEL-}" REVIEWER_MODEL_RAW="${REVIEWER_MODEL-}"
@@ -142,6 +152,22 @@ if [[ -z $ONLY ]]; then
   cp "$TEMPLATE/claude/pipeline.env" "$TEMPLATE/claude/settings.json" "$STAGE/.claude/"
   rm -f "$STAGE/.claude/agents/$OTHER_PLANNER.md"
   cp "$TEMPLATE/AGENTS.pipeline.md" "$STAGE/AGENTS.pipeline.md"
+  if [[ $WITH_CREW -eq 1 ]]; then
+    CREW="$TEMPLATE/crew"
+    cp "$CREW/claude/crew.md" "$CREW/claude/crew.env" "$STAGE/.claude/"
+    cp "$CREW/claude/commands/crew.md" "$STAGE/.claude/commands/"
+    cp "$CREW/claude/scripts/macos/"* "$STAGE/.claude/scripts/macos/"
+    cp "$CREW/github/agents/"* "$STAGE/.github/agents/"
+    cp "$CREW/github/copilot/crew-rules.md" "$STAGE/.github/copilot/"
+    cp "$CREW/github/copilot/permissions/"* "$STAGE/.github/copilot/permissions/"
+    # The governor may run the crew runner and the plan checker without a prompt.
+    python3 - "$STAGE/.claude/settings.json" <<'PY' 2>/dev/null || die "--with-crew needs python3 to add the crew's permission rules to settings.json"
+import json, sys
+p = sys.argv[1]; d = json.load(open(p))
+d["permissions"]["allow"] += ["Bash(bash .claude/scripts/macos/crew-run.sh:*)", "Bash(python3 -I .claude/scripts/macos/plan-lint.py:*)"]
+json.dump(d, open(p, "w"), indent=2); open(p, "a").write("\n")
+PY
+  fi
   mkdir -p "$STAGE/docs"
   cp "$TEMPLATE/docs/conventions.md" "$STAGE/docs/conventions.md"
   cp "$TEMPLATE/docs/architecture-index.md" "$STAGE/docs/architecture-index.md"
@@ -184,7 +210,7 @@ if [[ -n $conflicts && $FORCE -eq 0 ]]; then
   die "these files exist and differ from the bundle (re-run with --force to overwrite):$conflicts"
 fi
 
-echo "Installing agentic pipeline $VERSION ($PLATFORM${ONLY:+, only $ONLY}) into $TARGET"
+echo "Installing agentic pipeline $VERSION ($PLATFORM${ONLY:+, only $ONLY}$([[ $WITH_CREW -eq 1 ]] && echo ", with crew")) into $TARGET"
 if [[ $DRY -eq 1 ]]; then
   echo "(dry run — nothing written)"
   for rel in $writes; do say "write $rel"; done
@@ -276,7 +302,7 @@ NOTES
     mkdir -p "$(dirname "$DOCS_INDEX")"; cp "$STAGE/docs/architecture-index.md" "$DOCS_INDEX"
     say "created $DOCS_INDEX (skeleton)"
   fi
-  printf 'agentic-pipeline %s (%s) installed %s from %s\n' "$VERSION" "$PLATFORM" "$(date +%Y-%m-%d)" "$(basename "$CONFIG")" > .claude/pipeline.version
+  printf 'agentic-pipeline %s (%s) installed %s from %s%s\n' "$VERSION" "$PLATFORM" "$(date +%Y-%m-%d)" "$(basename "$CONFIG")" "$([[ $WITH_CREW -eq 1 ]] && echo " (with crew)")" > .claude/pipeline.version
 fi
 
 mkdir -p "$PLANS_ROOT"
@@ -303,6 +329,7 @@ else
   echo "  1. Point your runner at .github/copilot/permissions/ (the bundle's runner does) and remove --allow-all-tools."
   echo "  2. Review and commit: git add .github"
 fi
+[[ $WITH_CREW -eq 1 ]] && echo "  Crew: set its models in .claude/crew.env, read .claude/crew.md, then run /crew <request>."
 echo "  Gateway checks for Copilot agents: $GATEWAY list"
 if [[ -n $unused ]]; then
   echo
