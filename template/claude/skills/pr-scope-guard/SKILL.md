@@ -27,8 +27,9 @@ re-counting.
 
 ## 3. Split (budget file §3)
 
-1. **Stopping point.** Every item is either done or not started; roll back half-done work. The suites
-   are green. The work is committed (or left for the owner) as the cycle's rules say.
+1. **Stopping point.** Every item is either done or not started; roll back half-done work, and check that
+   the rollback breaks nothing the test command cannot see (code built only for another platform). The suites
+   are green, run by you: an agent's "done" is a claim. The work is committed (or left for the owner) as the cycle's rules say.
 2. **Record it in the current plan, in 10 lines or fewer:** what is done, what moved, and the new plan's
    path.
 3. **Plan the remainder.** Inside `/feature`, brief the Copilot planner (`{{PLANNER_AGENT}}`) through

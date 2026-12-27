@@ -203,6 +203,7 @@
 
 # Pipeline configuration and instructions are never agent-editable.
 --deny-tool=write(.claude/**)
+--deny-tool=write(.github/**)
 --deny-tool=write(.github/agents/**)
 --deny-tool=write(.github/copilot/**)
 --deny-tool=write(.github/workflows/**)

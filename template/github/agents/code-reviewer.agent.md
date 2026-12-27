@@ -449,6 +449,10 @@ internals instead of asking it a question.
 DRY violations matter but are rarely blocking. Clean-code items are suggestions.
 Architecture violations are critical.
 
+**Weakened checks.** A diff that adds a suppression comment, ignore or allowlist entry, or raises a
+threshold or ratchet, so that a check passes is **CRITICAL**. A change to a user-visible message, empty
+state or label that the plan did not ask for is a product change: a WARNING that lists it for the owner.
+
 ## Report Formats
 
 Findings, one line each:

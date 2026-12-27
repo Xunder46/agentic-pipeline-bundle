@@ -235,6 +235,7 @@ verdict from the log tail.
 - Injected seams (clock, gateway, repository) are used everywhere, not half-applied.
 - Docs and plan status touched by the change are still true; every test, type or file a doc names
   exists, and docs name nothing unshipped.
+- No check was weakened to pass: no new suppression, ignore or allowlist entry, no raised threshold.
 
 Then do your own review: `git diff --stat <base>` (plus untracked files), then read the files that
 matter. Check that the change matches the plan, touches nothing unrelated, has tests that exercise the
@@ -284,7 +285,7 @@ finishes, and prints a summary. Read STATUS:
   This is the only way to wait; do not poll with sleeps.
 - `FAILED` → read the log tail. Retry once if it looks transient (network, rate limit, provider
   error); otherwise stop and report. Log friction either way.
-- `STOPPED` → STOP_REASON says why (`user`, `max_runtime`, `loop`, `denied`, `filler`, `no_write`, `stalled`). The
+- `STOPPED` → STOP_REASON says why (`user`, `max_runtime`, `loop`, `denied`, `refused_edits`, `filler`, `no_write`, `stalled`). The
   runner stopped it on its own for all but `user`: log friction, then re-brief with the cause (see
   below) or ask the user.
 - If the Bash call itself times out, read `.work/runs/latest.txt` for the RUN_ID and use `wait`.
@@ -298,6 +299,9 @@ The runner prints a HEALTH block so you do not have to gather it by hand:
 - `DIFF_FILES` / `DIFF_IDLE_MIN` — files changed so far, and minutes since that set last changed
 - `TOP_REPEAT` — the most repeated tool call (shell calls keyed on the command, reads on path and range)
 - `DENIED` / `TOP_TEXT_REPEAT` — permission denials, and the most repeated line of prose
+- `REFUSED_EDITS` — the longest row of edit calls refused for a missing `old_str`
+- `DETECTOR_BLIND` — a long log with no tool call recognised: the CLI's log format changed, so **no loop
+  stop works**. Fix `log_stats` in the runner before the next run, and log friction
 - `TOP_READ` — the file read most often across line ranges (re-reading is the main cost of a run)
 - `FIRST_WRITE` — an implementer that has changed no file yet, and for how long
 - `LONG_RUN` — an implementer past `LONG_RUN_MINUTES` (30): not stopped; split the rest into its own run
@@ -307,7 +311,7 @@ The runner prints a HEALTH block so you do not have to gather it by hand:
 - `STRAY_LOOPS` — orphaned busy-loop shells (left by a stopped stress experiment) are running
 
 It auto-stops a run on `MAX_RUN_MINUTES`; on `REPEAT_STOP` repeats of one call (`loop`) or denials
-(`denied`); on a prose line repeated `max(200, 5 × REPEAT_STOP)` times (`filler`: the model has
+(`denied`, also after `DENIED_STOP` of them); on `REFUSED_EDIT_STOP` refused edits in a row (`refused_edits`); on a prose line repeated `max(200, 5 × REPEAT_STOP)` times (`filler`: the model has
 degenerated); when an implementer has changed no file after `NO_WRITE_STOP` minutes (`no_write`: re-brief
 with code pointers); and when both the log and the diff are idle for `STALL_MINUTES` (`stalled`). Between
 those limits, you judge:

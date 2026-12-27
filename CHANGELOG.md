@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.9.0 — 2026-12-26
+
+**Update if you run a current Copilot CLI: the loop stops were not working.** Ports what a real project
+learned after 1.8.0, and two rules it had that the bundle lacked.
+
+- **The runners read the newer log format.** The CLI now indents action lines, names the argument on the
+  same line, adds `$` for shell calls and marks file actions by type (`MD`, `{}`, `PY`, …). The old parser
+  saw no action in 885 of 2,034 real runs of 60+ log lines, so the `loop` and checker stops could not
+  fire; the new one sees actions in all of them and still reads the older format. `pipeline-stats.sh` had
+  the same fault and reported zeros for first edit and re-reads.
+- **`DETECTOR_BLIND`** in HEALTH when a log of 60 lines or more shows no tool call.
+- **`REFUSED_EDIT_STOP`** (default 20, stop reason `refused_edits`): edit calls refused in a row for a
+  missing `old_str`. Replayed on 1,696 runs, 20 ends the nine worst and cuts none that was recovering.
+- **Agents may not write anywhere under `.github/`** (before: agents, permissions and workflows only;
+  local actions also run in CI).
+- **Never weaken a check to make it pass, and fix what you touch**: in the agent rules, the crew rules,
+  the `AGENTS.md` block, both reviewer editions and `/feature`'s review focus.
+- **Crew playbook**: every plan that changes production code gets a reviewer run (small, safe changes
+  excepted); what the owner catches is logged as `OWNER CAUGHT`; new seeding and briefing habits
+  (source-text guards, write-in-flight interleavings, CRLF files, unfamiliar SDKs, vacuous guard tests);
+  the docs keeper stays within the byte headroom it is given.
+- **`pr-scope-guard`**: a rollback must not break what the test command cannot see.
+- Regression suite: 11 new checks (78 in all, all passing); 7 of them fail on 1.8.0.
+- **Not fixed:** the Windows runner reads only the older log format. There was no PowerShell to test a
+  port with. The project's Windows gateway and crew scripts are still not part of the bundle.
+
 ## 1.8.0 — 2026-12-07
 
 Catches the bundle up with two months of use in a real project (about 360 plans since 1.7.1).

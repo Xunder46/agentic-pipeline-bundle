@@ -50,6 +50,11 @@ Agents come in two editions: `.claude/agents/<name>.md` for Claude Code subagent
 - **Verification is observed output.** Paste real pass/fail counts; "compiles" is not "passes"; a
   bug-fix test must be shown to fail without the fix.
 - **If a fix fails twice, stop and report.** Never run the same failing command a third time.
+- **Never weaken a check to make it pass**: no new suppression comment, ignore or allowlist entry, no
+  raised threshold or ratchet. Stop and report.
+- **Fix what you touch.** If a file you edit has a listed deviation or breaks a written standard, fix it in
+  the same change when it is at most 10 changed lines per deviation and only in files your brief names;
+  otherwise list it under "Standards seen, not fixed" in your report.
 - Do not edit `.claude/`, `.github/agents/`, `.github/copilot/` or this file.
 
 ### Where things live

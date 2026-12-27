@@ -23,7 +23,7 @@
 # Written for the bash 3.2 that ships with macOS; needs git, perl and pgrep.
 set -euo pipefail
 
-CONFIG_KEYS="WAIT_MINUTES TAIL_LINES POLL_SECONDS COPILOT_BIN COPILOT_WRAPPER MAX_RUN_MINUTES STALL_MINUTES REPEAT_STOP NO_WRITE_STOP LONG_RUN_MINUTES COPILOT_NO_CUSTOM_INSTRUCTIONS COPILOT_REASONING_EFFORT HUNG_CHILD_MINUTES MAX_PARALLEL_WRITERS DENIED_STOP CHECKER_REPEAT_STOP CHECKER_READ_STOP"
+CONFIG_KEYS="WAIT_MINUTES TAIL_LINES POLL_SECONDS COPILOT_BIN COPILOT_WRAPPER MAX_RUN_MINUTES STALL_MINUTES REPEAT_STOP NO_WRITE_STOP LONG_RUN_MINUTES COPILOT_NO_CUSTOM_INSTRUCTIONS COPILOT_REASONING_EFFORT HUNG_CHILD_MINUTES MAX_PARALLEL_WRITERS DENIED_STOP CHECKER_REPEAT_STOP CHECKER_READ_STOP REFUSED_EDIT_STOP"
 
 ORIG_PWD="$PWD"
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
@@ -48,7 +48,7 @@ load_config() {
   : "${COPILOT_WRAPPER=}" "${MAX_RUN_MINUTES:=90}" "${STALL_MINUTES:=20}" "${REPEAT_STOP:=40}"
   : "${NO_WRITE_STOP:=15}" "${LONG_RUN_MINUTES:=25}" "${HUNG_CHILD_MINUTES:=10}"
   : "${COPILOT_NO_CUSTOM_INSTRUCTIONS:=1}" "${COPILOT_REASONING_EFFORT=}" "${MAX_PARALLEL_WRITERS:=2}"
-  : "${DENIED_STOP:=12}" "${CHECKER_REPEAT_STOP:=25}" "${CHECKER_READ_STOP:=25}"
+  : "${DENIED_STOP:=12}" "${CHECKER_REPEAT_STOP:=25}" "${CHECKER_READ_STOP:=25}" "${REFUSED_EDIT_STOP:=20}"
   case "$COPILOT_REASONING_EFFORT" in ""|none|minimal|low|medium|high|xhigh|max) ;;
     *) echo "COPILOT_REASONING_EFFORT must be empty or one of none|minimal|low|medium|high|xhigh|max" >&2; exit 2 ;;
   esac
@@ -385,10 +385,54 @@ start_run() {
 # (the top repeat that is not an edit or create).
 log_stats() {
   local log="$1"
-  if [[ ! -f $log ]]; then printf 'action 0 -\ndenied 0\ntext 0 -\nread 0 -\ncommand 0 -\n'; return; fi
+  if [[ ! -f $log ]]; then printf 'action 0 -\ndenied 0\ntext 0 -\nread 0 -\ncommand 0 -\nrefused 0\n'; return; fi
+  # Two log formats. Older Copilot CLI starts an action at column 1 ("● Read (file)") with its argument on a
+  # "  │ " line. Newer versions indent it by one space, name the argument on the same line, add "$" for shell
+  # calls, replace "●" on file actions with a file-type mark (MD, {}, SH, YM, TS, PY, SQ, ...) and wrap on
+  # deeper-indented lines up to a blank line. A parser that knows only one format sees no action at all, and
+  # every loop stop silently stops working (print_health warns: DETECTOR_BLIND).
   LC_ALL=C awk '
     function sq(s) { gsub(/[[:space:]]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
-    function flush() { if (key != "") { act[key]++; key = "" } }
+    function flush() {
+      if (blk) {
+        if (kind == "read") { if (path != "") { reads[path]++; key = "read: " path (range == "" ? "" : " " range) } }
+        else if (kind == "edit" || kind == "create") key = kind " " path
+        else if (kind == "shell") key = "shell: " (body == "" ? title : body)
+        else key = kind ": " title
+        if ((kind == "edit" || kind == "create") && good) streak = 0
+      }
+      if (key != "") { act[key]++; key = "" }
+      blk = 0
+    }
+    function refusal(s) { return s ~ /Permission denied (and could|beca)|Permission to run this tool was denied/ }
+    function deny() { if (!blkdenied) { denied++; blkdenied = 1 } }
+    /^ (● |✗ |✔ |\/ |\$ |[A-Z{}<>#][A-Z{}<>#+]?[A-Z{}<>#+]? (Read|Edit|Create) )/ {
+      flush(); stage = 0; blk = 1; blkdenied = 0; body = ""; path = ""; range = ""
+      good = ($0 !~ /^ ✗ /)
+      title = $0; sub(/^ [^ ]+ /, "", title)
+      # In a successful search or shell call the phrase is what was looked for, not a denial. A refused
+      # file write can keep its file-type mark instead of "✗", so file actions count either way.
+      split(title, w, " "); content = (good && tolower(w[1]) !~ /^(read|edit|create)$/)
+      if (!content && refusal(title)) { deny(); good = 0 }
+      if (!good && title ~ /old_str is required/) { blk = 0; key = "refused edit: old_str is required"; if (++streak > maxstreak) maxstreak = streak; next }
+      sub(/[[:space:]]+[0-9.]+m?s[[:space:]]*$/, "", title); title = sq(title)
+      n = split(title, w, " "); kind = tolower(w[1])
+      if (kind == "read" || kind == "edit" || kind == "create") {
+        path = w[2]
+        for (i = 3; i <= n; i++) if (w[i] ~ /^L[0-9]+:/) { range = w[i]; break }
+      } else if (kind != "shell") sub(/ (No matches found|[0-9]+ (lines?|files?) (found|read|listed)?.*)$/, "", title)
+      next
+    }
+    blk && /^[[:space:]]*$/ { flush(); next }
+    blk && /^  / {
+      if (!content && refusal($0)) { deny(); good = 0; next }
+      if ($0 ~ /Approval check|Denied, no one to approve/ || blkdenied && kind != "shell") next
+      # A failed shell block goes on with the output, which differs each time: key it on its first line.
+      if (kind == "shell") { if (body == "" || good) body = sq(body " " $0) }
+      else if (path != "") path = path sq($0)
+      next
+    }
+    blk { flush() }
     /^(● |✗ |\/ )/ {
       flush()
       title = $0; sub(/^(● |✗ |\/ )/, "", title); sub(/[[:space:]]+[0-9.]+m?s[[:space:]]*$/, "", title)
@@ -399,16 +443,16 @@ log_stats() {
     }
     stage == 1 && /^  │ / { c = $0; sub(/^  │ /, "", c); key = kind ": " sq(c); if (kind == "read") reads[sq(c)]++; stage = 2; next }
     stage == 2 && /^  └ L[0-9]+:[0-9]+/ { r = $0; sub(/^  └ /, "", r); sub(/ .*/, "", r); key = key " " r; stage = 0; next }
-    /Permission denied and could not request permission|Permission to run this tool was denied/ { denied++ }
+    refusal($0) { denied++ }
     /^[[:space:]]*$/ || /^  [│└]/ { next }
     { stage = 0; x = tolower(sq($0)); if (length(x) >= 8) text[x]++ }
     END {
       flush()
-      ba = "-"; ma = 0; for (k in act) if (act[k] > ma) { ma = act[k]; ba = k }
-      bc = "-"; mc = 0; for (k in act) if (k !~ /^(edit|create)/ && act[k] > mc) { mc = act[k]; bc = k }
+      ba = "-"; ma = 0; for (k in act) if (k !~ /^refused edit/ && act[k] > ma) { ma = act[k]; ba = k }
+      bc = "-"; mc = 0; for (k in act) if (k !~ /^(edit|create|refused edit)/ && act[k] > mc) { mc = act[k]; bc = k }
       bt = "-"; mt = 0; for (k in text) if (text[k] > mt) { mt = text[k]; bt = k }
       br = "-"; mr = 0; for (k in reads) if (reads[k] > mr) { mr = reads[k]; br = k }
-      printf "action %d %s\ndenied %d\ntext %d %s\nread %d %s\ncommand %d %s\n", ma, substr(ba, 1, 100), denied + 0, mt, substr(bt, 1, 80), mr, substr(br, 1, 100), mc, substr(bc, 1, 100)
+      printf "action %d %s\ndenied %d\ntext %d %s\nread %d %s\ncommand %d %s\nrefused %d\n", ma, substr(ba, 1, 100), denied + 0, mt, substr(bt, 1, 80), mr, substr(br, 1, 100), mc, substr(bc, 1, 100), maxstreak + 0
     }' "$log"
 }
 filler_limit() { local n=$((REPEAT_STOP * 5)); [[ $n -ge 200 ]] || n=200; echo "$n"; }
@@ -445,7 +489,7 @@ check_health() {
   [[ -f $dir/exit ]] && return 0
   worker_alive "$dir" || return 0
 
-  local stats repeat_count denied text_count command_count read_count log_idle diff_idle id agent
+  local stats repeat_count denied text_count command_count read_count refused log_idle diff_idle id agent
   id="$(basename "$dir")"
   agent="$(cat "$dir/agent" 2>/dev/null)"
   stats="$(log_stats "$dir/output.log")"
@@ -454,9 +498,11 @@ check_health() {
   text_count="$(echo "$stats" | awk '$1 == "text" { print $2 }')"
   command_count="$(echo "$stats" | awk '$1 == "command" { print $2 }')"
   read_count="$(echo "$stats" | awk '$1 == "read" { print $2 }')"
+  refused="$(echo "$stats" | awk '$1 == "refused" { print $2 }')"
   # Measured on 363 runs (2026-10-13): healthy runs peak at 10 denied calls; checkers at 20 repeats of
   # one command and 13 reads of one file; the loops reached 43 denied, 40-50 repeats, 73 reads.
   if [[ $DENIED_STOP -gt 0 && $denied -ge $DENIED_STOP ]]; then stop_run "$id" denied > /dev/null; return 0; fi
+  if [[ $REFUSED_EDIT_STOP -gt 0 && $refused -ge $REFUSED_EDIT_STOP ]]; then stop_run "$id" refused_edits > /dev/null; return 0; fi
   if is_checker "$agent"; then
     if [[ $CHECKER_REPEAT_STOP -gt 0 && $command_count -ge $CHECKER_REPEAT_STOP ]]; then stop_run "$id" loop > /dev/null; return 0; fi
     # Not the architect: it re-reads the plan it is writing after each edit (41 reads on a healthy run).
@@ -498,6 +544,10 @@ print_health() {
   echo "  SCOPE: $(tr '\n' ' ' < "$dir/scope" 2>/dev/null) · SCOPE_IDLE_MIN: $(minutes_since "$(cat "$dir/diff_changed_epoch" 2>/dev/null || now)")"
   echo "  TOP_REPEAT: ${repeat%% *}× \"${repeat#* }\" (auto-stop at ${REPEAT_STOP:-0}; 0 = off)"
   echo "  DENIED: $(echo "$stats" | sed -n 's/^denied //p') (auto-stop at ${DENIED_STOP:-0}) · TOP_TEXT_REPEAT: ${text%% *}× (auto-stop at $(filler_limit))"
+  echo "  REFUSED_EDITS: $(echo "$stats" | sed -n 's/^refused //p') in a row at most (auto-stop at ${REFUSED_EDIT_STOP:-0})"
+  if [[ $lines -ge 60 && ${repeat%% *} == 0 ]]; then
+    echo "  DETECTOR_BLIND: $lines log lines and no action recognised; the log format has probably changed, so no loop stop works. Fix log_stats first."
+  fi
   local topread; topread="$(echo "$stats" | sed -n 's/^read //p')"
   echo "  TOP_READ: ${topread%% *}× \"${topread#* }\" (one file, any line range)"
   if is_checker "$agent"; then

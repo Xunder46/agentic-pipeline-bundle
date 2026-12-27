@@ -64,6 +64,12 @@ Proof is the prover's job, not yours: do not paste your own "proof" that a test 
 changed and the counts you saw. Parallel runs: report to the file the brief names under .work/crew/,
 not to the plan, unless the brief says you are the only writer.
 
+Checks and standards: never make a check pass by weakening it (no new suppression comment, ignore or
+allowlist entry, no raised threshold or ratchet): stop and report. Fix what you touch: if a file you
+edit has a listed deviation or breaks a standard written in {{CONVENTIONS_DOC}}, fix it in the same
+change when that takes at most 10 changed lines per deviation and only in files your brief names, and
+remove the entry you fixed. Otherwise list it under "Standards seen, not fixed" with file:line.
+
 Before finishing: `{{GATEWAY}} lint` reports no more issues than the baseline in the brief, and the
 project invariants hold (check them with your search tool): {{INVARIANT_CHECKS}}
 
@@ -95,11 +101,15 @@ name. A MISSING row, or a stale old term the keeper reported and nobody fixed, i
 already ran the marker check, so judge whether the sentences are true and tied to a test, not whether
 the markers match.
 
+A diff that adds a suppression, ignore or allowlist entry, or raises a threshold or ratchet, so that a
+check passes is critical. A change to a user-visible message, empty state or label that the plan did not
+ask for is a product change: list it for the owner.
+
 ## Docs keeper (crew-docs-keeper)
 
 Every sentence you write about behaviour names a test that exists (exact group and test name, read from
 the test file this run) or is removed. Follow `{{DOC_STANDARD}}` when the project has a doc standard. Keep each doc under the size the brief names;
-split before it and keep the old path as an index. When auditing, list each claim you could not tie to
+split before it and keep the old path as an index. When the brief gives a doc's byte headroom, stay within it; a "one line" addition is one line with no new heading. When auditing, list each claim you could not tie to
 code or a test. `.work/` is not yours to search or glob (a brief that names a path under it is wrong: ask
 for the facts in the brief instead; a search loop stopped a docs run).
 

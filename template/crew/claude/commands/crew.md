@@ -56,7 +56,10 @@ spending any run.
    {{DOCS_ROOT}}`, minus plans and history; every hit is a REMOVED or MODIFIED row). Re-derive every
    fixture number with a throwaway script. When the seed changes a shared fixture or contract file, grep
    for every reader and list them; for a handler that concurrent messages can reach, name how they are
-   dispatched and seed an interleaving test. Answer the **Input-reality checklist** in `crew-rules.md` in
+   dispatched and seed an interleaving test; so does a state that reads a stored value and then writes it from
+   two paths (hold the write, then take the other path). Before seeding an edit to a production file, search
+   the tests for its path as well as its symbols: source-text guards pin exact lines and only the full suite
+   finds them. Answer the **Input-reality checklist** in `crew-rules.md` in
    the seed: a unit that skipped it shipped a live-refresh bug, a triple read and a stale label.
 4. **Plan.** Brief `crew-architect` (`brief-plan.md`; paths exact; "this plan is seeded"; scout sheets
    named). Validate: seed intact (diff against `seed.md`), numbers re-derived, "the framework does X"
@@ -86,6 +89,15 @@ spending any run.
    - A builder brief with 6 or more items says "write the report FIRST as a skeleton, then fill it". A
      scout has no edit tool: its brief says "write the sheet ONCE at the end".
    - A builder brief never says "prove the test by temporarily editing production code": the lead mutates.
+   - A guard-test brief names the line the test must reach first (the failing call, the second answer):
+     tests that pass without ever getting there show up only under mutation.
+   - The scope lists every file the edit needs, including the one where its imports live.
+   - A file with CRLF line endings can make an agent's edit calls fail over and over: make that edit
+     yourself from the brief's exact text and give the builder the test file alone.
+   - Code against an unfamiliar SDK, and UI whose exact text matters: write the production code yourself
+     from the real signatures and have the builder write the tests.
+   - After adding a dependency with a native part, run the build at once: an incompatibility found at the
+     end of the unit forces a late downgrade.
    - A prover and a builder may share the test scope with `--allow-overlap` (`prove-red` works in a
      temporary checkout); never two builders.
    - A brief with design latitude (a screen rewrite, a large test file) ends `no_write`: give the
@@ -132,6 +144,9 @@ spending any run.
    past 80% of the size ceiling is split BEFORE the unit that grows it. Then fix rounds as closed briefs:
    the defect, the change, the one check that proves it, "touch nothing else". At most 3 fix rounds, then
    stop and report. Re-run the scope guard after the review.
+   **Every plan that changes production code gets a `crew-reviewer` run.** Your own read or mutation pass
+   does not replace it, least of all for code you wrote. One exception: at most 30 changed production lines
+   that touch no storage, sync, money or deletion; then the review file says "lead only" and why.
 9. **Report to the owner** in terms of what the software now does; blockers and risks plainly; what they
    must check by hand (mark `(owner)` in the plan); the measured cost:
    `{{STATS}} --since "<unit start>"`.
@@ -146,7 +161,7 @@ waiting for disjoint work. Never paste rules into briefs: `crew-rules.md` is inj
 ## Stops and escalation
 
 Stop and report instead of retrying when: a fix fails twice; an agent reports a denied command it truly
-needs; the runner stops a run for `loop`, `filler`, `denied` or `no_write` (diagnose it yourself, then
+needs; the runner stops a run for `loop`, `filler`, `denied`, `refused_edits` or `no_write` (diagnose it yourself, then
 re-brief once with the exact failure and quoted code); a test hangs (kill only that test's child); total
 agent time passes the cap above. Provider errors: one retry, then tell the owner. On a turn started by a
 background event keep driving: never end a turn with "waiting" while a next step exists.
@@ -160,6 +175,11 @@ change (agent file, rule, profile, model, limit, runner), change it, and write t
 log of `.claude/crew.md` with the friction entry it answers and the measure that will show whether it
 helped. Never loosen a safety rule (permissions, gateway-only shell, write scopes, git ownership) to make
 a run pass. Add or retire an agent only on evidence; record why.
+
+**What the owner catches is the crew's miss.** When the owner reports something wrong, log it before fixing
+it: `### <date> · <unit> · [crew] OWNER CAUGHT · <area>`, then what the owner saw (their words), which check
+should have caught it (seed, builder test, prover, reviewer, lead, or "only a person or a real device"), and
+the change. A `DETECTOR_BLIND` line in a run's health is logged and fixed the same day.
 
 ## Unit summary (append to friction.md)
 

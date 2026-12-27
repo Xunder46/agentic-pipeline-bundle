@@ -129,7 +129,7 @@ Then open a new terminal **and restart Claude Code**. `copilot help environment`
 | File | What it holds | Notes |
 |---|---|---|
 | `pipeline.config` (yours) | Project layout, commands, `PLATFORM`, planner, gateway checks, models, limits | Re-run the installer after changing it |
-| `.claude/pipeline.env` | Runner knobs: `WAIT_MINUTES`, `COPILOT_WRAPPER`, `MAX_RUN_MINUTES`, `REPEAT_STOP`, `DENIED_STOP`, `CHECKER_REPEAT_STOP`, `CHECKER_READ_STOP`, `STALL_MINUTES`, per-role models | An environment variable of the same name overrides it for one run |
+| `.claude/pipeline.env` | Runner knobs: `WAIT_MINUTES`, `COPILOT_WRAPPER`, `MAX_RUN_MINUTES`, `REPEAT_STOP`, `DENIED_STOP`, `CHECKER_REPEAT_STOP`, `CHECKER_READ_STOP`, `REFUSED_EDIT_STOP`, `STALL_MINUTES`, per-role models | An environment variable of the same name overrides it for one run |
 | `.claude/settings.json` | Claude Code permissions and Bash timeouts | Allows the runner and timeout wrapper; denies force-push, pushing the base branch, merging, and calling `copilot` directly |
 | `.github/copilot/permissions/*.flags` | Copilot permissions per agent | See §4 |
 | `.github/copilot/gateway.conf` | The gateway's checks: `name \| timeout \| command [\| requires-args]` | Generated from `LINT_CMD`, `TYPECHECK_CMD`, `TEST_CMD`, `BUILD_CMD` and `GATEWAY_EXTRA` |
@@ -145,7 +145,7 @@ Then open a new terminal **and restart Claude Code**. `copilot help environment`
 | Shell allow | Exactly one command: the gateway, by its path | `common.flags` |
 | Shell deny | Copilot **auto-approves some read-only commands** (`cat`, `grep`, `git diff`…) with no allow rule, and its path check misses `~` paths, so these are denied explicitly | `common.flags` |
 | Write allow | Planner: plans + docs. Reviewer: plans. Builders: anywhere in the repo | `<agent>.flags` |
-| Write deny | `.claude/`, `.github/agents/`, `.github/copilot/`, `.github/workflows/` (CI runs with the repo's secrets), `.git/`, `AGENTS.md`, `CLAUDE.md` | `common.flags` |
+| Write deny | `.claude/`, all of `.github/` (agents, permissions, and workflows and actions, which run in CI with the repo's secrets), `.git/`, `AGENTS.md`, `CLAUDE.md` | `common.flags` |
 | Secrets | Provider and GitHub tokens are stripped from the agent's shell environment | `common.flags` (`--secret-env-vars`) |
 | Gateway | Fixed checks with timeouts; tracked files a check deletes are restored and the check fails; arguments must stay inside the repo (no absolute, `~` or `..` paths); read-only git views with validated refs; `requires-args` stops formatters running on the whole tree and `new-files-only` keeps them off existing files; `delete-scratch` removes only an untracked `TEST_ROOT/zz_*` probe; `prove-red <ref> <check> <tests>` runs new tests against a temporary checkout of the code without the change (optional `base-setup` check prepares it) so a test that proves nothing is caught before review; output over 200 lines or 16 KB is summarised, full log in `.work/gateway/` | `.github/copilot/scripts/<os>/gateway.*` |
 | Runner | Never passes `--allow-all-tools`; refuses an agent with no profile; refuses a profile containing allow-all or a rule that allows an interpreter (`bash`, `pwsh`, `python`, `node`…) | `.claude/scripts/<os>/run-agent.*` |
@@ -270,8 +270,14 @@ itself on `MAX_RUN_MINUTES` (`max_runtime`), on `REPEAT_STOP` repeats of one too
 `DENIED_STOP` denials (`denied`, any agent), on `CHECKER_REPEAT_STOP` repeats of one non-edit command by a
 planner or reviewer (`loop`), on `CHECKER_READ_STOP` reads of one file by the reviewer (`loop`), on one line of prose repeated `max(200, 5 × REPEAT_STOP)` times
 (`filler`), when an implementer has changed no file after `NO_WRITE_STOP` minutes (`no_write`), or
-when the log and the diff are both idle for `STALL_MINUTES` (`stalled`). `STOP_REASON`
+when the log and the diff are both idle for `STALL_MINUTES` (`stalled`), or on `REFUSED_EDIT_STOP` edit calls
+refused in a row for a missing `old_str` (`refused_edits`). `STOP_REASON`
 says which.
+
+**The loop and denial stops read the agent's log**, so a Copilot CLI update that changes the log format can
+switch them off without any error. The macOS/Linux runners read both formats seen so far and print
+`DETECTOR_BLIND` when a long log shows no tool call at all. The Windows runner still reads only the older
+format: with a current CLI, expect its `loop` stop not to fire.
 
 ---
 
@@ -294,6 +300,8 @@ says which.
 | `STOP_REASON: denied` | The agent kept trying commands its profile denies: re-brief with what it was after, or add a gateway check if the need is real |
 | `STOP_REASON: filler` | The model degenerated into repeated text: re-run with a shorter, ordered brief (a smaller step) |
 | `STOP_REASON: no_write` | The implementer only read: re-brief with code pointers (file + symbol per item), or set `NO_WRITE_STOP=0` for a deliberately read-only run |
+| `STOP_REASON: refused_edits` | The model keeps sending a malformed edit call: re-brief with the exact current lines to replace, or move that run to another model |
+| `DETECTOR_BLIND` in HEALTH | The CLI's log format changed: update `log_stats` in `run-agent.sh` (and `crew-run.sh`) and `pipeline-stats.sh`; until then no loop stop works |
 | `gateway: REVERTED: … deleted tracked files` | An agent deleted files through a test or build; the gateway restored them. Make the deletions the plan needs yourself (governor) |
 
 ---

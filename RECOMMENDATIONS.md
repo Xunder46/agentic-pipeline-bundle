@@ -58,6 +58,10 @@ fast model):
 - **The single biggest cost was one loop:** 577 requests (about 29M tokens, a fifth of the day) on
   the same `grep`, which the old title-based loop counter could not see. The runner now catches it at
   40 (§1, row 16).
+- **A stop that reads logs fails silently.** A Copilot CLI update changed the action lines, and the loop
+  counter saw nothing for six weeks while HEALTH kept printing `0×`. In one project's 2,034 runs of 60+ log
+  lines it was blind in 885, and nine runs looped on refused edits, three of them about 200 times. After a
+  CLI update, check `TOP_REPEAT` on a real run; the runner now warns `DETECTOR_BLIND`.
 - **Re-reading is the next biggest.** Agents re-read the plan 8–40 times in a run, and re-read large
   tool output (a 37 KB lint report) from temp files in chunks. Short plans, briefs that name the plan
   sections to read, and the gateway's summaries (row 17) all cut requests.

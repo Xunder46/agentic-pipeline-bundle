@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regression test for the macOS gateway and runner: installs the bundle into a throwaway git repo and
 # checks every guard (output summaries, exit codes, timeouts, formatter and deletion guards, prove-red,
-# the runner's loop / denied / filler / no_write stops, LONG_RUN, and rules injection), then installs the
+# the runner's loop / denied / filler / no_write / refused_edits stops in both log formats, LONG_RUN, and rules injection), then installs the
 # crew (--with-crew) into a second repo and checks its scopes, writer cap, rules and plan checker.
 #   bash tests/macos/regression.sh          (from the bundle root; needs bash, perl, git)
 # Run it after any change to install/, template/claude/scripts/ or template/github/copilot/.
@@ -100,6 +100,31 @@ ok "LONG_RUN warning past 30 min" "$(st long | grep -c 'LONG_RUN:')" "1"
 ok "a healthy implementer keeps running" "$(st healthy | sed -n 's/^STATUS: //p')" "RUNNING"
 ok "a reviewer is exempt from no_write" "$(st rev | sed -n 's/^STATUS: //p')" "RUNNING"
 for r in long healthy rev den9 rep30dev; do kill "$(cat .work/runs/$r/pid)" 2> /dev/null; done
+echo "runner, newer Copilot log format"
+# Actions indented one space, the argument on the same line, "$" for shell calls, a file-type mark
+# (MD, {}, PY, ...) on file actions, wrapped lines indented deeper, a blank line after each block.
+nsh=""; for i in $(seq 45); do nsh+=$' $ Shell Attempt '"$i"$' 3 lines\xe2\x80\xa6\n   .github/copilot/scripts/macos/gateway.sh git-status\n\n'; done
+nrd=""; for i in $(seq 30); do nrd+=$' PY Read lib/very/long/path/to/a/mod  L1:90 (90 lines read)\n         ule.py\n\n'; done
+nden=""; for i in $(seq 14); do nden+=$' MD Create .work/n'"$i"$'.md Permission denied because no intera\xe2\x80\xa6\n   Permission denied because no interactive user response was available. Retry in an interactive\n\n'; done
+ngrep=""; for i in $(seq 14); do ngrep+=$' / Search "Permission denied because no interactive" in lib'"$i"$' 2 lines found\n\n'; done
+nref=""; for i in $(seq 20); do nref+=$' \xe2\x9c\x97 Editing file edit the file at /x/y.dart Invalid inputs: old_str is required\n\n'; done
+nrec=""; for i in $(seq 4); do for j in $(seq 6); do nrec+=$' \xe2\x9c\x97 Editing file edit the file at /x/y.dart Invalid inputs: old_str is required\n\n'; done; nrec+=$' \xe2\x97\x8f Edit lib/y'"$i"$'.dart +1 -1\n\n'; done
+blind=""; for i in $(seq 70); do blind+="some unknown line shape number $i"$'\n'; done
+mk nsh developer 2 wrote "$nsh"; mk nrd code-reviewer 2 wrote "$nrd"; mk nden developer 2 wrote "$nden"
+mk ngrep developer 2 wrote "$ngrep"; mk nref developer 2 wrote "$nref"; mk nrec developer 2 wrote "$nrec"; mk blind developer 2 wrote "$blind"
+ok "loop stop on repeated shell calls" "$(st nsh | sed -n 's/^STOP_REASON: //p')" "loop"
+ok "a reviewer re-reading one wrapped, file-marked path is stopped" "$(st nrd | sed -n 's/^STOP_REASON: //p')" "loop"
+ok "denials under a file mark are counted" "$(st nden | sed -n 's/^STOP_REASON: //p')" "denied"
+ok "a search for the denial wording is not a denial" "$(st ngrep | sed -n 's/^STATUS: //p')" "RUNNING"
+ok "20 refused edits in a row stop the run" "$(st nref | sed -n 's/^STOP_REASON: //p')" "refused_edits"
+ok "refused edits broken up by good ones do not" "$(st nrec | sed -n 's/^STATUS: //p')" "RUNNING"
+ok "a log with no recognised action warns DETECTOR_BLIND" "$(st blind | grep -c 'DETECTOR_BLIND:')" "1"
+ok "a log with actions does not" "$(st ngrep | grep -c 'DETECTOR_BLIND:')" "0"
+for r in ngrep nrec blind; do kill "$(cat .work/runs/$r/pid)" 2> /dev/null; done
+old=.work/runs/20200101-000000-developer; mkdir -p "$old"; echo developer > "$old/agent"; echo 1 > "$old/started_epoch"
+{ for i in $(seq 12); do printf ' PY Read lib/a.py L1:9 (9 lines read)\n\n'; done; printf ' PY Edit lib/a.py +1\n\n'; } > "$old/output.log"
+ok "pipeline-stats reads the newer format" "$(bash .claude/scripts/macos/pipeline-stats.sh --since '2020-01-01 00:00' --until '2020-01-02 00:00' | grep -c 'of 1 runs read 15+ min first) · most re-read file 12.0')" "1"
+rm -rf "$old"
 # Rules injection through the real worker, with a stand-in for copilot that records its prompt.
 printf '#!/bin/bash\nwhile [[ $# -gt 0 ]]; do if [[ $1 == -p ]]; then printf "%%s\\n" "$2"; shift; else printf "ARG %%s\\n" "$1"; fi; shift; done\n' > stub.sh; chmod +x stub.sh
 printf '\n- `./slow.sh` hangs for 30 s: never run it twice.\n' >> AGENTS.md
@@ -140,6 +165,8 @@ ok "six crew profiles installed" "$(ls .github/copilot/permissions/crew-*.flags 
 ok "crew runner, plan checker, env, rules, charter and playbook installed" "$(ls .claude/scripts/macos/crew-run.sh .claude/scripts/macos/plan-lint.py .claude/crew.env .claude/crew.md .claude/commands/crew.md .github/copilot/crew-rules.md 2>/dev/null | wc -l | tr -d ' ')" "6"
 ok "no unresolved placeholder in any crew file" "$(grep -rl '{{' .claude .github 2>/dev/null | wc -l | tr -d ' ')" "0"
 ok "crew permission rules merged into settings.json" "$(grep -c 'crew-run.sh' .claude/settings.json)" "1"
+ok "the two runners share one log parser" "$(diff <(sed -n '/^log_stats() {/,/^}/p' .claude/scripts/macos/run-agent.sh) <(sed -n '/^log_stats() {/,/^}/p' .claude/scripts/macos/crew-run.sh) | wc -l | tr -d ' ')" "0"
+ok "agents may not write anywhere under .github" "$(grep -c -- '--deny-tool=write(.github/\*\*)' .github/copilot/permissions/common.flags)" "1"
 ok "builder ceiling is the configured roots" "$(grep -c 'write(lib/\*\*)\|write(tests/\*\*)\|write(docs/arch/\*\*)' .github/copilot/permissions/crew-builder.flags)" "3"
 C=".claude/scripts/macos/crew-run.sh"
 bash $C check crew-builder > /dev/null 2>&1; ok "check: a builder with its default scope is valid" "$?" "0"

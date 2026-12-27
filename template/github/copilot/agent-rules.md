@@ -57,6 +57,12 @@ only if this run changed its sources.
 If a change turns an EXISTING test red that the plan did not predict, stop and report; do not edit that
 test. If a step's text contradicts the plan's decisions, follow the decisions and log it in the Assumption Log.
 
+Checks and standards: never make a check pass by weakening it (no new suppression comment, ignore or
+allowlist entry, no raised threshold or ratchet): stop and report. Fix what you touch: if a file you
+edit has a listed deviation or breaks a standard written in {{CONVENTIONS_DOC}}, fix it in the same
+change when that takes at most 10 changed lines per deviation and only in files your brief names, and
+remove the entry you fixed. Otherwise list it under "Standards seen, not fixed" with file:line.
+
 Plan: update the plan's Progress table (one line per item) and Assumption Log as phases complete; put
 baselines, suite outputs and red/green tables in the plan's .evidence.md, never in the plan.
 
@@ -73,6 +79,10 @@ time, once each. Read a file in ranges of at least 100 lines (or whole), at most
 one file are how review runs were stopped for a loop. When the brief states a fact, do not re-read its
 sources to check it; write your verdict and first findings into the review file after one pass. If the
 brief says a docs phase is still in flight, missing docs are not a finding.
+
+A diff that adds a suppression, ignore or allowlist entry, or raises a threshold or ratchet, so that a
+check passes is critical. A change to a user-visible message, empty state or label that the plan did not
+ask for is a product change: list it for the owner.
 
 ## Planners (conductor, conductor-v2)
 

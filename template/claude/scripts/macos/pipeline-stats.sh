@@ -38,6 +38,9 @@ for p in "${cand[@]}"; do [[ -n $p && -e $p ]] && paths+=("$p"); done
 runs="$(ls .work/runs 2>/dev/null | grep -E '^[0-9]{8}-[0-9]{6}-' | awk -v f="$from_id" -v t="$to_id_" '$0 >= f && $0 < t' || true)"
 if [[ -z $runs ]]; then echo "No runs between $since and $until."; exit 0; fi
 
+# An action line in either Copilot log format (see log_stats in run-agent.sh).
+ACT='^(● |✗ |/ )|^ (● |✗ |✔ |/ |\$ |[A-Z{}<>#+]{1,3} (Read|Edit|Create) )'
+
 for d in $runs; do
   r=.work/runs/$d; o=$r/output.log; [[ -f $o ]] || continue
   agent="$(cat "$r/agent" 2>/dev/null || echo ?)"
@@ -46,17 +49,24 @@ for d in $runs; do
   case "$agent" in conductor|conductor-v2) kind=plan ;; code-reviewer) kind=review ;; esac
   case "$brief" in *review*) kind=review ;; *fix*) kind=fix ;; *plan*) kind=plan ;; esac
   req=$(grep -c ' -> ' "$r/proxy.log" 2>/dev/null || true); req=${req:-0}
-  calls=$(grep -a -c -E '^(●|✗|/ )' "$o" || true)
+  calls=$(grep -a -c -E "$ACT" "$o" || true)
   [[ -f $r/started_epoch ]] || continue
   min=$(awk -v s="$(cat "$r/started_epoch")" -v e="$(stat -f %m "$o" 2>/dev/null || stat -c %Y "$o")" 'BEGIN { printf "%.1f", (e - s) / 60 }')
   impl=0; case "$agent" in conductor|conductor-v2|code-reviewer) ;; *) impl=1 ;; esac
   first=-1
   if [[ $impl == 1 && $calls -ge 10 ]]; then
-    n=$(grep -a -E '^(●|✗|/ )' "$o" | grep -n -E '^● (Edit|Create)' | head -1 | cut -d: -f1 || true)
+    n=$(grep -a -E "$ACT" "$o" | grep -n -E '^(● | (● |[A-Z{}<>#+]{1,3} ))(Edit|Create) ' | head -1 | cut -d: -f1 || true)
     [[ -n $n ]] || n=$calls
     first=$(awk -v f="$n" -v t="$calls" -v m="$min" 'BEGIN { printf "%.1f", m * f / t }')
   fi
-  topread=$( { grep -a -A1 -E '^● Read ' "$o" || true; } | { grep -a -E '^  │ ' || true; } | sort | uniq -c | sort -rn | head -1 | awk '{ print $1 + 0 }')
+  topread=$(LC_ALL=C awk '
+    function end_() { if (p != "") n[p]++; p = "" }
+    /^● Read / { end_(); old = 1; next }
+    old && /^  │ / { s = $0; sub(/^  │ /, "", s); n[s]++; old = 0; next }
+    /^ (● |[A-Z{}<>#+][A-Z{}<>#+]?[A-Z{}<>#+]? )Read / { end_(); p = $3; next }
+    p != "" && /^  / { s = $0; gsub(/^ +| +$/, "", s); p = p s; next }
+    { end_(); old = 0 }
+    END { end_(); for (k in n) if (n[k] > m) m = n[k]; print m + 0 }' "$o")
   tok="$(grep -a -E '^Tokens' "$o" | tail -1 || true)"
   echo "$kind|$impl|$req|$calls|$min|$first|${topread:-0}|$(cat "$r/stop_reason" 2>/dev/null || echo -)|$tok"
 done > "${TMPDIR:-/tmp}/pipeline-stats.$$"
